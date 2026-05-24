@@ -1,0 +1,130 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Pregunta;
+use App\Models\Tarea;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+
+class TareaController extends Controller
+{
+    public function index(): JsonResponse
+    {
+        $tareas = Tarea::with(['curso:id,codigo,nombre,docente_id', 'curso.docente:id,nombres,apellidos'])
+            ->withCount('preguntas')
+            ->orderByDesc('fecha_limite')
+            ->get()
+            ->map(fn ($t) => [
+                'id' => $t->id,
+                'tipo' => $t->tipo,
+                'titulo' => $t->titulo,
+                'descripcion' => $t->descripcion,
+                'fecha_limite' => $t->fecha_limite->format('Y-m-d\TH:i'),
+                'puntaje_maximo' => (float) $t->puntaje_maximo,
+                'publicada' => (bool) $t->publicada,
+                'preguntas_count' => $t->preguntas_count,
+                'curso' => [
+                    'id' => $t->curso->id,
+                    'codigo' => $t->curso->codigo,
+                    'nombre' => $t->curso->nombre,
+                    'docente' => $t->curso->docente
+                        ? $t->curso->docente->nombres.' '.$t->curso->docente->apellidos
+                        : null,
+                ],
+            ]);
+
+        return response()->json(['tareas' => $tareas]);
+    }
+
+    public function show(int $id): JsonResponse
+    {
+        $tarea = Tarea::with(['curso', 'preguntas'])->findOrFail($id);
+        return response()->json([
+            'tarea' => [
+                'id' => $tarea->id,
+                'tipo' => $tarea->tipo,
+                'titulo' => $tarea->titulo,
+                'descripcion' => $tarea->descripcion,
+                'fecha_limite' => $tarea->fecha_limite->format('Y-m-d\TH:i'),
+                'puntaje_maximo' => (float) $tarea->puntaje_maximo,
+                'publicada' => (bool) $tarea->publicada,
+                'curso' => [
+                    'id' => $tarea->curso->id,
+                    'codigo' => $tarea->curso->codigo,
+                    'nombre' => $tarea->curso->nombre,
+                ],
+                'preguntas' => $tarea->preguntas->map(fn ($p) => [
+                    'id' => $p->id,
+                    'numero' => $p->numero,
+                    'enunciado' => $p->enunciado,
+                    'tipo' => $p->tipo,
+                    'opciones' => $p->opciones,
+                    'puntaje' => (float) $p->puntaje,
+                ]),
+            ],
+        ]);
+    }
+
+    public function destroy(int $id): JsonResponse
+    {
+        Tarea::findOrFail($id)->delete();
+        return response()->json(['message' => 'Tarea eliminada.']);
+    }
+
+    public function update(int $id, Request $request): JsonResponse
+    {
+        $tarea = Tarea::findOrFail($id);
+        $data = $request->validate([
+            'titulo' => ['sometimes', 'string', 'max:120'],
+            'descripcion' => ['nullable', 'string', 'max:500'],
+            'fecha_limite' => ['sometimes', 'date'],
+            'puntaje_maximo' => ['sometimes', 'numeric', 'min:0', 'max:100'],
+            'publicada' => ['nullable', 'boolean'],
+        ]);
+        $tarea->update($data);
+        return response()->json(['tarea' => $tarea]);
+    }
+
+    public function store(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'curso_id' => ['required', 'exists:cursos,id'],
+            'tipo' => ['required', Rule::in(['tarea', 'evaluacion', 'examen'])],
+            'titulo' => ['required', 'string', 'max:120'],
+            'descripcion' => ['nullable', 'string', 'max:500'],
+            'fecha_limite' => ['required', 'date'],
+            'puntaje_maximo' => ['required', 'numeric', 'min:0', 'max:100'],
+            'publicada' => ['nullable', 'boolean'],
+            'preguntas' => ['nullable', 'array'],
+            'preguntas.*.enunciado' => ['required_with:preguntas', 'string', 'max:500'],
+            'preguntas.*.tipo' => ['required_with:preguntas', Rule::in(['opcion_multiple', 'respuesta_corta', 'desarrollo'])],
+            'preguntas.*.puntaje' => ['nullable', 'numeric', 'min:0'],
+            'preguntas.*.opciones' => ['nullable', 'array'],
+        ]);
+
+        return DB::transaction(function () use ($data) {
+            $preguntas = $data['preguntas'] ?? [];
+            unset($data['preguntas']);
+
+            $tarea = Tarea::create($data);
+
+            foreach ($preguntas as $i => $p) {
+                Pregunta::create([
+                    'tarea_id' => $tarea->id,
+                    'numero' => $i + 1,
+                    'enunciado' => $p['enunciado'],
+                    'tipo' => $p['tipo'],
+                    'opciones' => $p['opciones'] ?? null,
+                    'puntaje' => $p['puntaje'] ?? 1,
+                ]);
+            }
+
+            return response()->json([
+                'tarea' => $tarea->load(['curso:id,codigo,nombre', 'preguntas']),
+            ], 201);
+        });
+    }
+}
