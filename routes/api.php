@@ -3,6 +3,7 @@
 use App\Http\Controllers\AsignacionController;
 use App\Http\Controllers\AsistenciaController;
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\BrowserlessController;
 use App\Http\Controllers\CalificacionController;
 use App\Http\Controllers\CitacionController;
 use App\Http\Controllers\ContenidoController;
@@ -25,6 +26,16 @@ use Illuminate\Support\Facades\Route;
 Route::post('/login', [AuthController::class, 'login']);
 Route::post('/register', [AuthController::class, 'register']);
 
+// Browserless.io (PDF & Screenshots)
+Route::prefix('/browserless')->group(function () {
+    Route::post('/pdf', [BrowserlessController::class, 'generatePDF']);
+    Route::post('/pdf-url', [BrowserlessController::class, 'generatePDFFromUrl']);
+    Route::post('/screenshot', [BrowserlessController::class, 'takeScreenshot']);
+    Route::post('/screenshot-url', [BrowserlessController::class, 'takeScreenshotFromUrl']);
+    Route::get('/usage-stats', [BrowserlessController::class, 'getUsageStats']);
+    Route::get('/test-connection', [BrowserlessController::class, 'testConnection']);
+});
+
 // Cursos (CRUD)
 Route::get('/cursos', [CursoController::class, 'index']);
 Route::post('/cursos', [CursoController::class, 'store']);
@@ -36,6 +47,9 @@ Route::get('/matriculas', [MatriculaController::class, 'index']);
 Route::post('/matriculas', [MatriculaController::class, 'store']);
 Route::put('/matriculas/{id}', [MatriculaController::class, 'update']);
 Route::delete('/matriculas/{id}', [MatriculaController::class, 'destroy']);
+Route::get('/matriculas/{id}/constancia', [MatriculaController::class, 'constancia']);
+Route::get('/reportes/matriculados', [MatriculaController::class, 'reporteMatriculados']);
+Route::get('/estudiantes/{id}/boleta', [App\Http\Controllers\CalificacionController::class, 'boleta']);
 Route::post('/estudiantes/{id}/auto-matricular', [MatriculaController::class, 'autoMatricular']);
 Route::post('/estudiantes/auto-matricular-todos', [MatriculaController::class, 'autoMatricularTodos']);
 Route::get('/horarios/grado-seccion', [MatriculaController::class, 'horarioMaestro']);

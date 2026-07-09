@@ -490,6 +490,218 @@ class DemoDataSeeder extends Seeder
             }
         }
 
-        $this->command->info('DemoDataSeeder completado. Todas las tablas tienen 5+ registros.');
+        // 22. Extender datos de demo a 50+ registros por tabla ------------------
+        $extraNames = ['Alex', 'Beatriz', 'Carlos', 'Denise', 'Eduardo', 'Fernanda', 'Gabriel', 'Helena', 'Iván', 'Juliana', 'Kevin', 'Laura', 'Marcelo', 'Natalia', 'Óscar', 'Patricia', 'Ramiro', 'Sara', 'Tomás', 'Úrsula', 'Valeria', 'Walter', 'Ximena', 'Yolanda', 'Zoe'];
+        $extraLastNames = ['Rojas', 'Díaz', 'Torres', 'Salazar', 'Paredes', 'Castillo', 'Sánchez', 'Quispe', 'Flores', 'Vargas', 'López', 'González', 'Mendoza', 'Ramos', 'Cárdenas'];
+        $estadosPago = ['pendiente', 'pagado', 'vencido'];
+        $tiposTarea = ['tarea', 'evaluacion', 'examen'];
+        $asignacionesFechas = ['2026-05-01', '2026-05-03', '2026-05-05', '2026-05-07', '2026-05-09'];
+
+        for ($i = 1; $i <= 45; $i++) {
+            $dni = '721'.str_pad(10000 + $i, 5, '0', STR_PAD_LEFT);
+            $nom = $extraNames[$i % count($extraNames)];
+            $ape = $extraLastNames[$i % count($extraLastNames)];
+            $grado = ['1ro', '2do', '3ro', '4to', '5to'][$i % 5];
+            $seccion = ['A', 'B', 'C'][$i % 3];
+            $email = Str::lower(Str::slug("$nom.$ape.$i", '.')).'@inei46.edu.pe';
+
+            $user = User::firstOrCreate(
+                ['dni' => $dni],
+                [
+                    'nombres' => $nom,
+                    'apellidos' => $ape,
+                    'email' => $email,
+                    'password' => 'estud1234',
+                    'rol_id' => $estudRol->id,
+                    'grado' => $grado,
+                    'seccion' => $seccion,
+                    'estado' => true,
+                ]
+            );
+
+            Estudiante::firstOrCreate(
+                ['user_id' => $user->id],
+                [
+                    'codigo_estudiante' => 'EST2026'.str_pad($i + 3, 4, '0', STR_PAD_LEFT),
+                    'fecha_nacimiento' => Carbon::create(2011 + ($i % 5), rand(1, 12), rand(1, 28)),
+                    'genero' => $i % 2 === 0 ? 'masculino' : 'femenino',
+                    'direccion' => "Calle Demo $i, Lima",
+                    'grado' => $grado,
+                    'seccion' => $seccion,
+                ]
+            );
+        }
+
+        for ($i = 1; $i <= 45; $i++) {
+            $dni = '321'.str_pad(10000 + $i, 5, '0', STR_PAD_LEFT);
+            $nom = $extraNames[($i + 5) % count($extraNames)];
+            $ape = $extraLastNames[($i + 7) % count($extraLastNames)];
+            $email = Str::lower(Str::slug("$nom.$ape.$i", '.')).'@familia.inei46.edu.pe';
+
+            $user = User::firstOrCreate(
+                ['dni' => $dni],
+                [
+                    'nombres' => $nom,
+                    'apellidos' => $ape,
+                    'email' => $email,
+                    'password' => 'padre1234',
+                    'rol_id' => $padreRol->id,
+                    'telefono' => '98'.str_pad(100000 + $i, 6, '0', STR_PAD_LEFT),
+                    'estado' => true,
+                ]
+            );
+
+            Padre::firstOrCreate(
+                ['user_id' => $user->id],
+                [
+                    'ocupacion' => ['Empleado', 'Comerciante', 'Técnico', 'Profesor'][$i % 4],
+                    'parentesco' => ['padre', 'madre', 'tutor', 'apoderado'][$i % 4],
+                    'estado' => true,
+                ]
+            );
+        }
+
+        $estudiantesAll = User::where('rol_id', $estudRol->id)->get();
+        $padresAll = User::where('rol_id', $padreRol->id)->get();
+        $docentesAll = User::where('rol_id', $docenteRol->id)->get();
+        $cursoList = Curso::all();
+
+        foreach ($estudiantesAll as $index => $est) {
+            $curso = $cursoList[$index % $cursoList->count()];
+            Matricula::firstOrCreate(
+                ['estudiante_id' => $est->id, 'curso_id' => $curso->id],
+                [
+                    'fecha_matricula' => Carbon::create(2026, 5, 1)->addDays($index % 20),
+                    'estado' => 'activa',
+                ]
+            );
+        }
+
+        for ($i = 1; $i <= 50; $i++) {
+            $curso = $cursoList[$i % $cursoList->count()];
+            $titulo = "Actividad demo #$i - {$curso->codigo}";
+            $tipo = $tiposTarea[$i % count($tiposTarea)];
+            $tarea = Tarea::firstOrCreate(
+                ['curso_id' => $curso->id, 'titulo' => $titulo],
+                [
+                    'tipo' => $tipo,
+                    'descripcion' => "Tarea generada para demo número $i.",
+                    'fecha_limite' => Carbon::create(2026, 5, 10)->addDays($i),
+                    'puntaje_maximo' => 20,
+                    'publicada' => true,
+                ]
+            );
+            $student = $estudiantesAll[$i % $estudiantesAll->count()];
+            $entrega = EntregaTarea::firstOrCreate(
+                ['tarea_id' => $tarea->id, 'estudiante_id' => $student->id],
+                [
+                    'contenido' => "Entrega demo de $student->nombres para la tarea $titulo.",
+                    'fecha_entrega' => Carbon::create(2026, 5, 5)->addDays($i % 20),
+                    'estado' => 'entregada',
+                ]
+            );
+            Calificacion::firstOrCreate(
+                ['entrega_id' => $entrega->id],
+                [
+                    'puntaje' => 10 + ($i % 11),
+                    'observacion' => 'Calificación de demostración.',
+                    'docente_id' => $docentesAll[$i % $docentesAll->count()]->id,
+                    'fecha_registro' => Carbon::create(2026, 5, 6)->addDays($i % 20),
+                ]
+            );
+        }
+
+        $fechasAsistencia = collect(['2026-05-10', '2026-05-11', '2026-05-12', '2026-05-13', '2026-05-14']);
+        foreach ($estudiantesAll->take(10) as $estIndex => $est) {
+            foreach ($fechasAsistencia as $dateIndex => $fecha) {
+                Asistencia::firstOrCreate(
+                    ['estudiante_id' => $est->id, 'curso_id' => $cursoList[$estIndex % $cursoList->count()]->id, 'fecha' => $fecha],
+                    [
+                        'estado' => ['presente', 'tarde', 'ausente'][$dateIndex % 3],
+                        'observacion' => $dateIndex % 3 === 2 ? 'Falta de demostración' : null,
+                        'registrado_por' => $docentesAll[$estIndex % $docentesAll->count()]->id,
+                    ]
+                );
+            }
+        }
+
+        foreach ($estudiantesAll->take(50) as $i => $est) {
+            $estado = $estadosPago[$i % count($estadosPago)];
+            $monto = 250 + ($i % 4) * 50;
+            $fechaVenc = Carbon::create(2026, 5, 1)->addDays($i);
+            Pago::firstOrCreate(
+                ['id_estudiante' => $est->id, 'concepto' => "Pensión demo #".($i + 1), 'fecha_vencimiento' => $fechaVenc->toDateString()],
+                [
+                    'monto' => $monto,
+                    'estado' => $estado,
+                    'moneda' => 'PEN',
+                    'fecha_pago' => $estado === 'pagado' ? $fechaVenc->copy()->subDays(2) : null,
+                    'metodo_pago' => $estado === 'pagado' ? 'transferencia' : null,
+                    'referencia' => 'INEI-'.strtoupper(Str::random(10)),
+                ]
+            );
+        }
+
+        for ($i = 1; $i <= 50; $i++) {
+            $est = $estudiantesAll[$i % $estudiantesAll->count()];
+            $doc = $docentesAll[$i % $docentesAll->count()];
+            $padre = $padresAll[$i % $padresAll->count()];
+
+            Observacion::firstOrCreate(
+                ['id_estudiante' => $est->id, 'descripcion' => "Observación demo #$i"],
+                [
+                    'id_docente' => $doc->id,
+                    'fecha' => Carbon::create(2026, 5, 1)->addDays($i % 20),
+                    'tipo' => ['academica', 'conducta', 'asistencia', 'otra'][$i % 4],
+                    'prioridad' => ['baja', 'media', 'alta'][$i % 3],
+                ]
+            );
+
+            Citacion::firstOrCreate(
+                ['id_padre' => $padre->id, 'id_docente' => $doc->id, 'fecha' => Carbon::create(2026, 5, 2)->addDays($i % 20), 'motivo' => "Motivo demo #$i"],
+                [
+                    'id_estudiante' => $est->id,
+                    'hora' => sprintf('%02d:00', 8 + ($i % 8)),
+                    'estado' => ['pendiente', 'confirmada', 'cancelada', 'completada'][$i % 4],
+                ]
+            );
+        }
+
+        for ($i = 1; $i <= 50; $i++) {
+            $emisor = $docentesAll[$i % $docentesAll->count()];
+            $receptores = $padresAll->slice($i % $padresAll->count(), 3)->values();
+            if ($receptores->isEmpty()) {
+                $receptores = $padresAll->take(3);
+            }
+            $mensaje = Mensaje::firstOrCreate(
+                ['id_usuario_emisor' => $emisor->id, 'asunto' => "Comunicación demo #$i"],
+                ['contenido' => "Contenido del mensaje demo número $i.", 'fecha_envio' => Carbon::create(2026, 5, 3)->addDays($i % 20), 'estado' => 'enviado']
+            );
+            foreach ($receptores as $receptor) {
+                MensajeDestinatario::firstOrCreate(
+                    ['id_mensaje' => $mensaje->id_mensaje, 'id_usuario_destinatario' => $receptor->id],
+                    ['leido' => $i % 2 === 0]
+                );
+            }
+        }
+
+        for ($i = 1; $i <= 50; $i++) {
+            $noti = Notificacion::firstOrCreate(
+                ['titulo' => "Notificación demo #$i", 'tipo' => ['tarea', 'pago', 'calificacion', 'asistencia'][$i % 4]],
+                ['mensaje' => "Mensaje de notificación demo número $i.", 'fecha_envio' => now()->subDays($i % 15)]
+            );
+            $usuariosDestino = $estudiantesAll->slice($i % $estudiantesAll->count(), 4)->values();
+            if ($usuariosDestino->isEmpty()) {
+                $usuariosDestino = $estudiantesAll->take(4);
+            }
+            foreach ($usuariosDestino as $usuario) {
+                NotificacionUsuario::firstOrCreate(
+                    ['id_notificacion' => $noti->id_notificacion, 'id_usuario' => $usuario->id],
+                    ['leido' => $i % 2 === 1]
+                );
+            }
+        }
+
+        $this->command->info('DemoDataSeeder completado. Todas las tablas tienen 5+ registros y se agregaron 50+ filas de demo adicionales.');
     }
 }

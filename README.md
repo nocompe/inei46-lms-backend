@@ -83,6 +83,31 @@ lms-backend/
 └── config/
 ```
 
+## Generación de PDF (Browserless.io)
+
+Los PDF se generan con **Browserless.io** (Chrome headless en la nube). El frontend **nunca** llama a Browserless directamente: pide el PDF a nuestra API y la API key queda oculta en el backend.
+
+```
+Front (botón) ──► GET /api/matriculas/{id}/constancia ──► BrowserlessService ──► Browserless ──► PDF
+```
+
+Variables en `.env`:
+
+```
+BROWSERLESS_API_KEY=...                        # token de la cuenta browserless.io
+BROWSERLESS_BASE_URL=https://chrome.browserless.io
+BROWSERLESS_TIMEOUT=30
+```
+
+- Servicio: [`app/Services/BrowserlessService.php`](app/Services/BrowserlessService.php) — `generatePDF($html, $options)`, screenshots, stats.
+  > Las opciones (`format`, `margin`, `printBackground`) van **anidadas bajo `options`** en el payload; al nivel raíz la API responde `400 must NOT have additional properties`.
+- Plantillas Blade del PDF: [`resources/views/pdf/`](resources/views/pdf/) (p. ej. `constancia-matricula.blade.php`).
+- Reportes/salidas de datos implementados (Capítulo VI del informe):
+  - **Reporte 01 — Constancia de matrícula** → `GET /api/matriculas/{id}/constancia`. Front: botón "PDF" en página **Matrícula**.
+  - **Reporte 02 — Boleta de notas** → `GET /api/estudiantes/{id}/boleta`. Front: panel "Generar reportes PDF" en **Reportes**.
+  - **Reporte 03 — Nómina de matriculados por grado** → `GET /api/reportes/matriculados?grado=&seccion=`. Front: panel "Generar reportes PDF" en **Reportes**.
+- Métodos de descarga en el frontend: `api.descargarConstancia(id)`, `api.descargarBoleta(id)`, `api.descargarReporteMatriculados(grado, seccion)` ([src/lib/api.ts](../proyecto-integrador/src/lib/api.ts)).
+
 ## Seguridad
 
 - **NUNCA** comitear `.env` (contiene credenciales). Ya está en `.gitignore`.

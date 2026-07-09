@@ -14,14 +14,22 @@ class PagoController extends Controller
 
     public function porEstudiante(Request $request): JsonResponse
     {
-        $estudianteId = (int) $request->query('estudiante_id');
-        if (!$estudianteId) return response()->json(['message' => 'Falta estudiante_id'], 422);
+        $query = Pago::orderByDesc('fecha_vencimiento');
 
-        $pagos = Pago::where('id_estudiante', $estudianteId)
-            ->orderByDesc('fecha_vencimiento')
-            ->get()
+        if ($estudianteId = (int) $request->query('estudiante_id')) {
+            $query->where('id_estudiante', $estudianteId);
+        }
+        if ($estado = $request->query('estado')) {
+            $query->where('estado', $estado);
+        }
+        if ($concepto = $request->query('concepto')) {
+            $query->where('concepto', 'LIKE', '%'.$concepto.'%');
+        }
+
+        $pagos = $query->get()
             ->map(fn ($p) => [
                 'id' => $p->id_pago,
+                'id_estudiante' => $p->id_estudiante,
                 'concepto' => $p->concepto,
                 'monto' => (float) $p->monto,
                 'moneda' => $p->moneda ?? 'PEN',
@@ -36,6 +44,7 @@ class PagoController extends Controller
 
         $totalPagado = $pagos->where('estado', 'pagado')->sum('monto');
         $totalPendiente = $pagos->where('estado', 'pendiente')->sum('monto');
+        $totalVencido = $pagos->where('estado', 'vencido')->sum('monto');
         $siguiente = $pagos->where('estado', 'pendiente')->first();
 
         return response()->json([
@@ -43,6 +52,7 @@ class PagoController extends Controller
             'resumen' => [
                 'total_pagado' => $totalPagado,
                 'total_pendiente' => $totalPendiente,
+                'total_vencido' => $totalVencido,
                 'siguiente_vencimiento' => $siguiente['fecha_vencimiento'] ?? null,
             ],
         ]);

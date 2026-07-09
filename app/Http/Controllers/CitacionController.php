@@ -18,6 +18,12 @@ class CitacionController extends Controller
         if ($docId = $request->query('docente_id')) {
             $query->where('id_docente', $docId);
         }
+        if ($estado = $request->query('estado')) {
+            $query->where('estado', $estado);
+        }
+        if ($motivo = $request->query('motivo')) {
+            $query->where('motivo', 'LIKE', '%'.$motivo.'%');
+        }
         $citaciones = $query->get()->map(fn ($c) => [
             'id' => $c->id_citacion,
             'padre' => $c->padre ? trim($c->padre->nombres.' '.$c->padre->apellidos) : null,

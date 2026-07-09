@@ -11,6 +11,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 
 class MatriculaController extends Controller
 {
@@ -45,6 +46,93 @@ class MatriculaController extends Controller
     {
         Matricula::findOrFail($id)->delete();
         return response()->json(['message' => 'Matrícula eliminada.']);
+    }
+
+    /**
+     * Genera la constancia de matrícula en PDF vía Browserless.
+     */
+    public function constancia(int $id, \App\Services\BrowserlessService $browserless)
+    {
+        $m = Matricula::with(['estudiante:id,dni,nombres,apellidos,grado,seccion', 'curso:id,codigo,nombre'])
+            ->findOrFail($id);
+
+        $est = $m->estudiante;
+        $html = view('pdf.constancia-matricula', [
+            'nombre' => trim("{$est->nombres} {$est->apellidos}"),
+            'dni' => $est->dni,
+            'grado' => $est->grado ?? '—',
+            'seccion' => $est->seccion ?? '—',
+            'curso' => "{$m->curso->codigo} · {$m->curso->nombre}",
+            'estado' => ucfirst($m->estado),
+            'fecha' => optional($m->fecha_matricula)->format('d/m/Y') ?? '—',
+            'emitido' => Carbon::now()->format('d/m/Y H:i'),
+        ])->render();
+
+        $pdf = $browserless->generatePDF($html, ['format' => 'A4', 'printBackground' => true]);
+
+        if ($pdf === false) {
+            return response()->json(['error' => 'No se pudo generar la constancia.'], 500);
+        }
+
+        // Guarda una copia archivada en storage/app/reportes/.
+        Storage::put("reportes/constancia-matricula-{$id}-" . Carbon::now()->format('Ymd_His') . '.pdf', $pdf);
+
+        return response($pdf, 200)
+            ->header('Content-Type', 'application/pdf')
+            ->header('Content-Disposition', 'inline; filename="constancia-matricula-' . $id . '.pdf"');
+    }
+
+    /**
+     * Reporte 03 — Nómina de estudiantes matriculados por grado y sección (PDF).
+     */
+    public function reporteMatriculados(Request $request, \App\Services\BrowserlessService $browserless)
+    {
+        $data = $request->validate([
+            'grado' => ['required', 'string'],
+            'seccion' => ['required', 'string'],
+        ]);
+
+        // Estudiantes con al menos una matrícula en ese grado-sección.
+        $estudiantes = Matricula::with('estudiante:id,dni,nombres,apellidos,grado,seccion')
+            ->get()
+            ->filter(fn ($m) => $m->estudiante
+                && $m->estudiante->grado === $data['grado']
+                && $m->estudiante->seccion === $data['seccion'])
+            ->groupBy('estudiante_id')
+            ->map(fn ($ms) => [
+                'dni' => $ms->first()->estudiante->dni,
+                'nombre' => trim("{$ms->first()->estudiante->apellidos}, {$ms->first()->estudiante->nombres}"),
+                'cursos' => $ms->count(),
+                'fecha' => optional($ms->min('fecha_matricula'))->format('d/m/Y') ?? '—',
+                'activa' => $ms->contains(fn ($m) => $m->estado === 'activa'),
+            ])
+            ->sortBy('nombre')
+            ->values();
+
+        $total = $estudiantes->count();
+        $activos = $estudiantes->where('activa', true)->count();
+
+        $html = view('pdf.reporte-matriculados', [
+            'grado' => $data['grado'],
+            'seccion' => $data['seccion'],
+            'estudiantes' => $estudiantes,
+            'total' => $total,
+            'activos' => $activos,
+            'inactivos' => $total - $activos,
+            'emitido' => Carbon::now()->format('d/m/Y H:i'),
+        ])->render();
+
+        $pdf = $browserless->generatePDF($html, ['format' => 'A4', 'printBackground' => true]);
+
+        if ($pdf === false) {
+            return response()->json(['error' => 'No se pudo generar el reporte.'], 500);
+        }
+
+        Storage::put("reportes/matriculados-{$data['grado']}-{$data['seccion']}-" . Carbon::now()->format('Ymd_His') . '.pdf', $pdf);
+
+        return response($pdf, 200)
+            ->header('Content-Type', 'application/pdf')
+            ->header('Content-Disposition', 'inline; filename="matriculados-' . $data['grado'] . '-' . $data['seccion'] . '.pdf"');
     }
 
     public function update(int $id, Request $request): JsonResponse

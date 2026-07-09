@@ -4,11 +4,69 @@ namespace App\Http\Controllers;
 
 use App\Models\Calificacion;
 use App\Models\EntregaTarea;
+use App\Models\User;
+use App\Services\BrowserlessService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Storage;
 
 class CalificacionController extends Controller
 {
+    /**
+     * Reporte 02 — Boleta de Notas del estudiante en PDF (vía Browserless).
+     */
+    public function boleta(int $estudianteId, BrowserlessService $browserless)
+    {
+        $est = User::findOrFail($estudianteId);
+
+        // Notas agrupadas por curso (promedio de las entregas calificadas).
+        $entregas = EntregaTarea::with(['tarea.curso', 'calificacion'])
+            ->where('estudiante_id', $estudianteId)
+            ->get();
+
+        $cursos = $entregas
+            ->filter(fn ($e) => $e->tarea && $e->tarea->curso)
+            ->groupBy(fn ($e) => $e->tarea->curso->id)
+            ->map(function ($items) {
+                $curso = $items->first()->tarea->curso;
+                $notas = $items->map(fn ($e) => $e->calificacion ? (float) $e->calificacion->puntaje : null)
+                    ->filter(fn ($n) => $n !== null);
+                return [
+                    'codigo' => $curso->codigo,
+                    'nombre' => $curso->nombre,
+                    'evaluaciones' => $items->count(),
+                    'promedio' => $notas->count() ? round($notas->avg(), 2) : null,
+                ];
+            })
+            ->values();
+
+        $conNota = $cursos->filter(fn ($c) => $c['promedio'] !== null);
+        $promedioGeneral = $conNota->count() ? round($conNota->avg('promedio'), 2) : null;
+
+        $html = view('pdf.boleta-notas', [
+            'nombre' => trim("{$est->nombres} {$est->apellidos}"),
+            'dni' => $est->dni,
+            'grado' => $est->grado ?? '—',
+            'seccion' => $est->seccion ?? '—',
+            'cursos' => $cursos,
+            'promedio' => $promedioGeneral !== null ? number_format($promedioGeneral, 2) : '—',
+            'emitido' => Carbon::now()->format('d/m/Y H:i'),
+        ])->render();
+
+        $pdf = $browserless->generatePDF($html, ['format' => 'A4', 'printBackground' => true]);
+
+        if ($pdf === false) {
+            return response()->json(['error' => 'No se pudo generar la boleta de notas.'], 500);
+        }
+
+        Storage::put("reportes/boleta-notas-{$estudianteId}-" . Carbon::now()->format('Ymd_His') . '.pdf', $pdf);
+
+        return response($pdf, 200)
+            ->header('Content-Type', 'application/pdf')
+            ->header('Content-Disposition', 'inline; filename="boleta-notas-' . $estudianteId . '.pdf"');
+    }
+
     public function store(Request $request): JsonResponse
     {
         $data = $request->validate([

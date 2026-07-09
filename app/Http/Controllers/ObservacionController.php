@@ -18,6 +18,12 @@ class ObservacionController extends Controller
         if ($docId = $request->query('docente_id')) {
             $query->where('id_docente', $docId);
         }
+        if ($tipo = $request->query('tipo')) {
+            $query->where('tipo', $tipo);
+        }
+        if ($prioridad = $request->query('prioridad')) {
+            $query->where('prioridad', $prioridad);
+        }
         $observaciones = $query->get()->map(fn ($o) => [
             'id' => $o->id_observacion,
             'estudiante' => $o->estudiante ? [
