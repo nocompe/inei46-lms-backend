@@ -56,13 +56,23 @@ class EntregaController extends Controller
     {
         $data = $request->validate([
             'tarea_id' => ['required', 'exists:tareas,id'],
-            'estudiante_id' => ['required', 'exists:users,id'],
             'contenido' => ['nullable', 'string', 'max:5000'],
             'archivo_url' => ['nullable', 'string', 'max:255'],
             'archivo' => ['nullable', 'file', 'max:20480', 'mimes:pdf,doc,docx,jpg,jpeg,png,zip'],
         ]);
+        // La identidad sale del token: nadie entrega a nombre de otro estudiante.
+        $data['estudiante_id'] = $request->user()->id;
 
         $tarea = Tarea::findOrFail($data['tarea_id']);
+
+        // RF03: solo se entregan tareas de cursos donde el estudiante está matriculado.
+        $matriculado = \App\Models\Matricula::where('estudiante_id', $data['estudiante_id'])
+            ->where('curso_id', $tarea->curso_id)
+            ->exists();
+        if (!$matriculado) {
+            return response()->json(['message' => 'No estás matriculado en el curso de esta tarea.'], 403);
+        }
+
         $atrasada = now()->greaterThan($tarea->fecha_limite);
 
         $archivoUrl = $data['archivo_url'] ?? null;

@@ -12,8 +12,12 @@ class NotificacionController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
-        $userId = (int) $request->query('user_id');
-        if (!$userId) return response()->json(['message' => 'Falta user_id'], 422);
+        // La identidad sale del token; solo el admin puede consultar por otro user_id.
+        $auth = $request->user()->loadMissing('rol');
+        $userId = (int) $request->query('user_id') ?: $auth->id;
+        if ($userId !== $auth->id && $auth->rol?->nombre !== 'admin') {
+            return response()->json(['message' => 'No puedes ver notificaciones de otro usuario.'], 403);
+        }
 
         $items = NotificacionUsuario::with('notificacion')
             ->where('id_usuario', $userId)
@@ -60,9 +64,15 @@ class NotificacionController extends Controller
         });
     }
 
-    public function marcarLeida(int $id): JsonResponse
+    public function marcarLeida(int $id, Request $request): JsonResponse
     {
         $n = NotificacionUsuario::findOrFail($id);
+
+        // Pertenencia: solo el destinatario puede marcar como leída su notificación.
+        if ($n->id_usuario !== $request->user()->id) {
+            return response()->json(['message' => 'Esta notificación no te pertenece.'], 403);
+        }
+
         $n->leido = true;
         $n->fecha_lectura = now();
         $n->save();

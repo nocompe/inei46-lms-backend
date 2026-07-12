@@ -213,5 +213,8 @@ class DatabaseSeeder extends Seeder
             'docente_id' => $lucia->id,
             'fecha_registro' => Carbon::create(2026, 5, 7, 9, 30),
         ]);
+
+        // Poblar todas las tablas de datos a un mínimo de 50 registros
+        $this->call(Poblar50Seeder::class);
     }
 }

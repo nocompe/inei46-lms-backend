@@ -13,11 +13,17 @@ use Illuminate\Support\Facades\Storage;
 
 class CalificacionController extends Controller
 {
+    use \App\Http\Controllers\Concerns\VerificaAcceso;
+
     /**
      * Reporte 02 — Boleta de Notas del estudiante en PDF (vía Browserless).
      */
-    public function boleta(int $estudianteId, BrowserlessService $browserless)
+    public function boleta(int $estudianteId, Request $request, BrowserlessService $browserless)
     {
+        if ($bloqueo = $this->bloquearSiNoPuedeVerEstudiante($request, $estudianteId)) {
+            return $bloqueo;
+        }
+
         $est = User::findOrFail($estudianteId);
 
         // Notas agrupadas por curso (promedio de las entregas calificadas).
@@ -96,8 +102,12 @@ class CalificacionController extends Controller
         return response()->json(['calificacion' => $calificacion]);
     }
 
-    public function porEstudiante(int $estudianteId): JsonResponse
+    public function porEstudiante(int $estudianteId, Request $request): JsonResponse
     {
+        if ($bloqueo = $this->bloquearSiNoPuedeVerEstudiante($request, $estudianteId)) {
+            return $bloqueo;
+        }
+
         $entregas = EntregaTarea::with(['tarea.curso', 'calificacion'])
             ->where('estudiante_id', $estudianteId)
             ->orderByDesc('fecha_entrega')

@@ -11,8 +11,15 @@ use Illuminate\Support\Facades\Storage;
 
 class ContenidoController extends Controller
 {
-    public function porCurso(int $cursoId): JsonResponse
+    use \App\Http\Controllers\Concerns\VerificaAcceso;
+
+    public function porCurso(int $cursoId, Request $request): JsonResponse
     {
+        // RF03: un estudiante solo ve el contenido de cursos donde está matriculado.
+        if ($bloqueo = $this->bloquearSiEstudianteNoMatriculado($request, $cursoId)) {
+            return $bloqueo;
+        }
+
         $curso = Curso::with(['docente', 'unidades.contenidos.autor'])->findOrFail($cursoId);
 
         $unidades = $curso->unidades->sortBy('numero')->map(fn ($u) => [
@@ -83,7 +90,8 @@ class ContenidoController extends Controller
             'url' => ['nullable', 'string', 'max:500'],
             'recursos' => ['nullable', 'integer', 'min:1', 'max:99'],
             'subido_por' => ['nullable', 'exists:users,id'],
-            'archivo' => ['nullable', 'file', 'max:20480'], // 20 MB
+            // Lista blanca de formatos: evita subir ejecutables (.php, .exe...) al disco público.
+            'archivo' => ['nullable', 'file', 'mimes:pdf,doc,docx,ppt,pptx,xls,xlsx,jpg,jpeg,png,gif,mp4,webm,mp3,zip', 'max:20480'], // 20 MB
         ]);
 
         if ($request->hasFile('archivo')) {
@@ -123,7 +131,7 @@ class ContenidoController extends Controller
             'descripcion' => ['nullable', 'string'],
             'url' => ['nullable', 'string', 'max:500'],
             'recursos' => ['nullable', 'integer', 'min:1', 'max:99'],
-            'archivo' => ['nullable', 'file', 'max:20480'],
+            'archivo' => ['nullable', 'file', 'mimes:pdf,doc,docx,ppt,pptx,xls,xlsx,jpg,jpeg,png,gif,mp4,webm,mp3,zip', 'max:20480'],
         ]);
 
         if ($request->hasFile('archivo')) {

@@ -16,10 +16,14 @@ class PadreController extends Controller
 {
     public function hijos(Request $request): JsonResponse
     {
-        $padreId = (int) $request->query('padre_id');
-        if (!$padreId) {
-            return response()->json(['message' => 'Falta padre_id'], 422);
+        $auth = $request->user();
+        $padreId = (int) $request->query('padre_id') ?: $auth->id;
+
+        // Anti-IDOR: un padre solo puede consultar SUS hijos; el admin puede consultar cualquiera.
+        if ($auth->rol?->nombre !== 'admin' && $padreId !== $auth->id) {
+            return response()->json(['message' => 'No puedes consultar hijos de otro usuario.'], 403);
         }
+
         $padre = User::find($padreId);
         if (!$padre) {
             return response()->json(['message' => 'Padre no encontrado'], 404);
@@ -36,7 +40,7 @@ class PadreController extends Controller
                 EntregaTarea::where('estudiante_id', $h->id)->pluck('id')
             )->avg('puntaje');
 
-            $obsCount = 0; // observaciones por implementar
+            $obsCount = \App\Models\Observacion::where('id_estudiante', $h->id)->count();
 
             return [
                 'id' => $h->id,

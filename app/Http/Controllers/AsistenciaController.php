@@ -10,6 +10,8 @@ use Illuminate\Support\Facades\DB;
 
 class AsistenciaController extends Controller
 {
+    use \App\Http\Controllers\Concerns\VerificaAcceso;
+
     public function porCursoFecha(Request $request): JsonResponse
     {
         $data = $request->validate([
@@ -91,8 +93,12 @@ class AsistenciaController extends Controller
         ]);
     }
 
-    public function porEstudiante(int $id): JsonResponse
+    public function porEstudiante(int $id, Request $request): JsonResponse
     {
+        if ($bloqueo = $this->bloquearSiNoPuedeVerEstudiante($request, $id)) {
+            return $bloqueo;
+        }
+
         $items = Asistencia::with('curso:id,codigo,nombre')
             ->where('estudiante_id', $id)
             ->orderByDesc('fecha')

@@ -15,13 +15,28 @@ use Illuminate\Validation\Rule;
 
 class MeController extends Controller
 {
+    /**
+     * Resuelve la identidad desde el token. Se acepta ?user_id= solo si coincide
+     * con el usuario autenticado o si quien consulta es admin (anti-IDOR).
+     */
     private function resolveUser(Request $request): ?User
     {
-        $id = (int) $request->query('user_id');
-        if (!$id) {
+        $auth = $request->user()?->loadMissing('rol');
+        if (!$auth) {
             return null;
         }
-        return User::with('rol')->find($id);
+
+        $id = (int) $request->query('user_id');
+        if (!$id || $id === $auth->id) {
+            return $auth;
+        }
+
+        // Solo el admin puede consultar el "me" de otro usuario.
+        if ($auth->rol?->nombre === 'admin') {
+            return User::with('rol')->find($id);
+        }
+
+        abort(403, 'No puedes consultar datos de otro usuario.');
     }
 
     public function cursos(Request $request): JsonResponse
@@ -276,6 +291,31 @@ class MeController extends Controller
                 'cursos' => $cursoIds->count(),
                 'tareas_pendientes' => $tareasPendientes,
                 'asistencia_pct' => $asistenciaPct,
+            ]);
+        }
+
+        if ($rol === 'padre') {
+            $hijoIds = $user->hijos()->pluck('users.id');
+            $pendientes = \App\Models\Pago::whereIn('id_estudiante', $hijoIds)
+                ->where('estado', 'pendiente')->count();
+            $observaciones = \App\Models\Observacion::whereIn('id_estudiante', $hijoIds)->count();
+            $citacionesPendientes = \App\Models\Citacion::where('id_padre', $user->id)
+                ->whereIn('estado', ['programada', 'pendiente'])->count();
+
+            return response()->json([
+                'hijos' => $hijoIds->count(),
+                'pagos_pendientes' => $pendientes,
+                'observaciones' => $observaciones,
+                'citaciones_pendientes' => $citacionesPendientes,
+            ]);
+        }
+
+        if ($rol === 'admin') {
+            return response()->json([
+                'usuarios' => User::count(),
+                'cursos' => Curso::count(),
+                'matriculas' => \App\Models\Matricula::count(),
+                'solicitudes_pendientes' => \App\Models\SolicitudMatricula::where('estado', 'pendiente')->count(),
             ]);
         }
 

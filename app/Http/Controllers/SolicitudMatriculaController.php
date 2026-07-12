@@ -260,11 +260,13 @@ class SolicitudMatriculaController extends Controller
                 ? "Quedó inscrito automáticamente en {$autoMatricula['creadas']} curso(s) del grado. "
                 : 'Aún no hay cursos publicados para este grado-sección. ';
 
+            // Seguridad: la contraseña temporal NO se incluye en la notificación
+            // (queda persistida en BD); solo se indica dónde obtenerla.
             $n = Notificacion::create([
                 'titulo' => 'Solicitud de matrícula aprobada',
                 'mensaje' => "Tu hijo(a) {$estudiante->nombres} {$estudiante->apellidos} fue asignado a {$data['grado']}-{$data['seccion']}. "
                     .$mensajeCursos
-                    .($passwordTemporal ? "Credenciales: usuario {$estudiante->email} / contraseña temporal: {$passwordTemporal}." : ''),
+                    .($passwordTemporal ? "El usuario de acceso es {$estudiante->email}; la contraseña temporal se entrega en Dirección y debe cambiarse al primer ingreso." : ''),
                 'tipo' => 'matricula',
                 'fecha_envio' => now(),
             ]);

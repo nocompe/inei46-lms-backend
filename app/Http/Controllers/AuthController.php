@@ -32,6 +32,10 @@ class AuthController extends Controller
             ], 403);
         }
 
+        // Un solo token vigente por sesión web: renovamos en cada login.
+        $user->tokens()->where('name', 'lms-web')->delete();
+        $token = $user->createToken('lms-web')->plainTextToken;
+
         return response()->json([
             'user' => [
                 'id' => $user->id,
@@ -43,7 +47,15 @@ class AuthController extends Controller
                 'grado' => $user->grado,
                 'seccion' => $user->seccion,
             ],
+            'token' => $token,
         ]);
+    }
+
+    public function logout(Request $request): JsonResponse
+    {
+        $request->user()?->currentAccessToken()?->delete();
+
+        return response()->json(['message' => 'Sesión cerrada.']);
     }
 
     /**

@@ -83,9 +83,37 @@ class TareaController extends Controller
             'fecha_limite' => ['sometimes', 'date'],
             'puntaje_maximo' => ['sometimes', 'numeric', 'min:0', 'max:100'],
             'publicada' => ['nullable', 'boolean'],
+            // Si se envían preguntas, se reemplaza el set completo (edición del constructor).
+            'preguntas' => ['sometimes', 'array'],
+            'preguntas.*.enunciado' => ['required_with:preguntas', 'string', 'max:500'],
+            'preguntas.*.tipo' => ['required_with:preguntas', Rule::in(['opcion_multiple', 'respuesta_corta', 'desarrollo'])],
+            'preguntas.*.puntaje' => ['nullable', 'numeric', 'min:0'],
+            'preguntas.*.opciones' => ['nullable', 'array'],
+            'preguntas.*.respuesta_correcta' => ['nullable', 'string', 'max:500'],
         ]);
-        $tarea->update($data);
-        return response()->json(['tarea' => $tarea]);
+
+        return DB::transaction(function () use ($tarea, $data) {
+            $preguntas = $data['preguntas'] ?? null;
+            unset($data['preguntas']);
+            $tarea->update($data);
+
+            if ($preguntas !== null) {
+                $tarea->preguntas()->delete();
+                foreach ($preguntas as $i => $p) {
+                    Pregunta::create([
+                        'tarea_id' => $tarea->id,
+                        'numero' => $i + 1,
+                        'enunciado' => $p['enunciado'],
+                        'tipo' => $p['tipo'],
+                        'opciones' => $p['opciones'] ?? null,
+                        'respuesta_correcta' => $p['respuesta_correcta'] ?? null,
+                        'puntaje' => $p['puntaje'] ?? 1,
+                    ]);
+                }
+            }
+
+            return response()->json(['tarea' => $tarea->load('preguntas')]);
+        });
     }
 
     public function store(Request $request): JsonResponse
@@ -103,6 +131,7 @@ class TareaController extends Controller
             'preguntas.*.tipo' => ['required_with:preguntas', Rule::in(['opcion_multiple', 'respuesta_corta', 'desarrollo'])],
             'preguntas.*.puntaje' => ['nullable', 'numeric', 'min:0'],
             'preguntas.*.opciones' => ['nullable', 'array'],
+            'preguntas.*.respuesta_correcta' => ['nullable', 'string', 'max:500'],
         ]);
 
         return DB::transaction(function () use ($data) {
@@ -118,6 +147,7 @@ class TareaController extends Controller
                     'enunciado' => $p['enunciado'],
                     'tipo' => $p['tipo'],
                     'opciones' => $p['opciones'] ?? null,
+                    'respuesta_correcta' => $p['respuesta_correcta'] ?? null,
                     'puntaje' => $p['puntaje'] ?? 1,
                 ]);
             }

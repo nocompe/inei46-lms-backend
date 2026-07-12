@@ -12,10 +12,8 @@ class MensajeController extends Controller
 {
     public function bandeja(Request $request): JsonResponse
     {
-        $userId = (int) $request->query('user_id');
-        if (!$userId) {
-            return response()->json(['message' => 'Falta user_id'], 422);
-        }
+        // La bandeja siempre es la del usuario autenticado (anti-IDOR).
+        $userId = $request->user()->id;
 
         $recibidos = MensajeDestinatario::with(['mensaje.emisor'])
             ->where('id_usuario_destinatario', $userId)
@@ -37,8 +35,8 @@ class MensajeController extends Controller
 
     public function enviados(Request $request): JsonResponse
     {
-        $userId = (int) $request->query('user_id');
-        if (!$userId) return response()->json(['message' => 'Falta user_id'], 422);
+        // Solo los mensajes enviados por el usuario autenticado (anti-IDOR).
+        $userId = $request->user()->id;
 
         $mensajes = Mensaje::with(['destinatarios.destinatario:id,nombres,apellidos'])
             ->where('id_usuario_emisor', $userId)
@@ -61,13 +59,14 @@ class MensajeController extends Controller
     public function enviar(Request $request): JsonResponse
     {
         $data = $request->validate([
-            'id_usuario_emisor' => ['required', 'exists:users,id'],
             'asunto' => ['required', 'string', 'max:150'],
             'contenido' => ['required', 'string'],
             'destinatarios' => ['required', 'array', 'min:1'],
             'destinatarios.*' => ['integer', 'exists:users,id'],
             'rol_destino' => ['nullable', 'in:estudiante,docente,padre,admin,todos'],
         ]);
+        // El emisor es siempre el usuario autenticado (nadie envía a nombre de otro).
+        $data['id_usuario_emisor'] = $request->user()->id;
 
         return DB::transaction(function () use ($data) {
             $mensaje = Mensaje::create([
@@ -88,9 +87,15 @@ class MensajeController extends Controller
         });
     }
 
-    public function marcarLeido(int $id): JsonResponse
+    public function marcarLeido(int $id, Request $request): JsonResponse
     {
         $reg = MensajeDestinatario::findOrFail($id);
+
+        // Pertenencia: solo el destinatario puede marcar como leído su mensaje.
+        if ($reg->id_usuario_destinatario !== $request->user()->id) {
+            return response()->json(['message' => 'Este mensaje no te pertenece.'], 403);
+        }
+
         $reg->leido = true;
         $reg->fecha_lectura = now();
         $reg->save();

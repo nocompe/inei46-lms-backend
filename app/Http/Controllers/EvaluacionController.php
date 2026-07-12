@@ -11,14 +11,37 @@ use Illuminate\Support\Facades\DB;
 
 class EvaluacionController extends Controller
 {
+    /**
+     * RF03: el estudiante solo accede a evaluaciones de cursos donde está matriculado.
+     */
+    private function verificarMatricula(Request $request, Tarea $tarea): ?JsonResponse
+    {
+        $user = $request->user();
+        $matriculado = \App\Models\Matricula::where('estudiante_id', $user->id)
+            ->where('curso_id', $tarea->curso_id)
+            ->exists();
+
+        if (!$matriculado) {
+            return response()->json([
+                'message' => 'No estás matriculado en el curso de esta evaluación.',
+            ], 403);
+        }
+
+        return null;
+    }
+
     public function rendir(int $tareaId, Request $request): JsonResponse
     {
-        $userId = (int) $request->query('user_id');
+        // La identidad sale del token, no de parámetros manipulables.
+        $userId = $request->user()->id;
         $tarea = Tarea::with(['preguntas', 'curso'])->findOrFail($tareaId);
 
-        $previas = $userId
-            ? RespuestaEvaluacion::where('tarea_id', $tareaId)->where('estudiante_id', $userId)->get()->keyBy('pregunta_id')
-            : collect();
+        if ($bloqueo = $this->verificarMatricula($request, $tarea)) {
+            return $bloqueo;
+        }
+
+        $previas = RespuestaEvaluacion::where('tarea_id', $tareaId)
+            ->where('estudiante_id', $userId)->get()->keyBy('pregunta_id');
 
         return response()->json([
             'tarea' => [
@@ -47,13 +70,19 @@ class EvaluacionController extends Controller
     public function entregar(int $tareaId, Request $request): JsonResponse
     {
         $data = $request->validate([
-            'estudiante_id' => ['required', 'exists:users,id'],
             'respuestas' => ['required', 'array', 'min:1'],
             'respuestas.*.pregunta_id' => ['required', 'exists:preguntas,id'],
             'respuestas.*.respuesta' => ['nullable', 'string'],
         ]);
+        // La identidad sale del token: nadie puede entregar a nombre de otro.
+        $data['estudiante_id'] = $request->user()->id;
 
         $tarea = Tarea::with('preguntas')->findOrFail($tareaId);
+
+        if ($bloqueo = $this->verificarMatricula($request, $tarea)) {
+            return $bloqueo;
+        }
+
         $preguntas = $tarea->preguntas->keyBy('id');
 
         return DB::transaction(function () use ($data, $tareaId, $preguntas) {
@@ -105,5 +134,36 @@ class EvaluacionController extends Controller
                 'total_preguntas' => $preguntas->count(),
             ]);
         });
+    }
+
+    /**
+     * Calificación manual de una respuesta (preguntas de desarrollo).
+     * El docente asigna el puntaje obtenido, acotado al puntaje de la pregunta.
+     */
+    public function calificarRespuesta(int $respuestaId, Request $request): JsonResponse
+    {
+        $respuesta = RespuestaEvaluacion::with('pregunta')->findOrFail($respuestaId);
+
+        $data = $request->validate([
+            'puntaje_obtenido' => ['required', 'numeric', 'min:0'],
+            'correcta' => ['nullable', 'boolean'],
+        ]);
+
+        $max = (float) $respuesta->pregunta->puntaje;
+        if ((float) $data['puntaje_obtenido'] > $max) {
+            return response()->json([
+                'message' => "El puntaje supera el máximo de la pregunta ({$max}).",
+            ], 422);
+        }
+
+        $respuesta->update([
+            'puntaje_obtenido' => $data['puntaje_obtenido'],
+            'correcta' => $data['correcta'] ?? ((float) $data['puntaje_obtenido'] >= $max / 2),
+        ]);
+
+        return response()->json([
+            'message' => 'Respuesta calificada.',
+            'respuesta' => $respuesta->fresh(),
+        ]);
     }
 }

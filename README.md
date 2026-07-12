@@ -106,10 +106,26 @@ BROWSERLESS_TIMEOUT=30
   - **Reporte 01 — Constancia de matrícula** → `GET /api/matriculas/{id}/constancia`. Front: botón "PDF" en página **Matrícula**.
   - **Reporte 02 — Boleta de notas** → `GET /api/estudiantes/{id}/boleta`. Front: panel "Generar reportes PDF" en **Reportes**.
   - **Reporte 03 — Nómina de matriculados por grado** → `GET /api/reportes/matriculados?grado=&seccion=`. Front: panel "Generar reportes PDF" en **Reportes**.
+  - **Exportar listados filtrados** (botón "PDF" junto a "Aplicar filtro" en **Reportes**): Observaciones `GET /api/observaciones/pdf`, Citaciones `GET /api/citaciones/pdf`, Pagos `GET /api/pagos/pdf` — respetan los mismos filtros que la tabla. Front: `api.exportarListadoPdf(recurso, filtros)`.
 - Métodos de descarga en el frontend: `api.descargarConstancia(id)`, `api.descargarBoleta(id)`, `api.descargarReporteMatriculados(grado, seccion)` ([src/lib/api.ts](../proyecto-integrador/src/lib/api.ts)).
 
-## Seguridad
+## Seguridad (RNF02)
 
+### Autenticación y autorización (Laravel Sanctum)
+- `POST /api/login` valida credenciales y emite un **token Bearer** (`{ user, token }`). Un token vigente por sesión (el login renueva y revoca el anterior). `POST /api/logout` lo revoca.
+- **91 rutas protegidas** con `auth:sanctum`; solo son públicas `login`, `register` y el webhook de pagos (con rate-limit `throttle`).
+- **Control por rol** con middleware propio [`EnsureRole`](app/Http/Middleware/EnsureRole.php) (`role:admin`, `role:docente,admin`, etc.): usuarios/cursos/matrículas/reportes → admin; contenidos/tareas/calificaciones/asistencia → docente+admin; entregas/rendir evaluación → estudiante; hijos/solicitudes/pagos → padre.
+- **Anti-IDOR**: la identidad sale del token, no de parámetros. `?user_id=` ajeno → 403 salvo admin. Un padre solo ve datos de **sus hijos vinculados**; un estudiante solo los suyos (trait [`VerificaAcceso`](app/Http/Controllers/Concerns/VerificaAcceso.php)).
+- **RF03 garantizado a nivel API**: contenido de curso, tareas, entregas y evaluaciones verifican matrícula del estudiante (403 si no está matriculado).
+
+### Otras medidas
+- **Webhook de pagos firmado**: `iniciar-transaccion` devuelve una `firma` HMAC-SHA256 (secreto = `APP_KEY`); el webhook la exige y valida con `hash_equals` → sin firma válida no se puede marcar un pago como aprobado.
+- **Uploads con lista blanca** (`mimes:`) en contenidos, entregas y documentos de matrícula — no se pueden subir ejecutables al disco público.
+- Passwords **hasheados** (bcrypt vía cast `hashed`); la contraseña temporal del estudiante ya **no viaja en notificaciones**.
+- Rate-limit en `login` (10/min) y `register` (5/min).
 - **NUNCA** comitear `.env` (contiene credenciales). Ya está en `.gitignore`.
-- Cada integrante usa su propio `.env` copiado de `.env.example`.
-- Cambiar `APP_KEY` en cada entorno con `php artisan key:generate`.
+- Para producción: poner `APP_DEBUG=false`, restringir `allowed_origins` en `config/cors.php` y regenerar `APP_KEY`.
+
+## Datos de prueba
+
+`php artisan migrate:fresh --seed` reconstruye todo. El seeder [`Poblar50Seeder`](database/seeders/Poblar50Seeder.php) (idempotente, incluido en `DatabaseSeeder`) puebla **≥50 registros por tabla** de datos (users 190, matrículas 561, cursos 114, etc.). Credenciales demo: `admin@inei46.edu.pe/admin1234`, docentes `docente1234`, estudiantes `estud1234`, padres `padre1234`.
