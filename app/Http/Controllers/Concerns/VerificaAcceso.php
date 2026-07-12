@@ -38,6 +38,29 @@ trait VerificaAcceso
     }
 
     /**
+     * Ownership docente: si quien opera es docente, el curso debe estar
+     * asignado a él (curso.docente_id). Admin pasa sin restricción.
+     */
+    protected function bloquearSiCursoNoDelDocente(Request $request, int $cursoId): ?JsonResponse
+    {
+        $auth = $request->user()?->loadMissing('rol');
+
+        if ($auth?->rol?->nombre !== 'docente') {
+            return null;
+        }
+
+        $esSuyo = \App\Models\Curso::where('id', $cursoId)
+            ->where('docente_id', $auth->id)
+            ->exists();
+
+        if (!$esSuyo) {
+            return response()->json(['message' => 'Este curso no está asignado a ti.'], 403);
+        }
+
+        return null;
+    }
+
+    /**
      * RF03: si quien consulta es estudiante, debe estar matriculado en el curso.
      * (admin, docente y padre de un alumno del curso pasan sin esta restricción.)
      */

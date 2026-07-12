@@ -216,5 +216,8 @@ class DatabaseSeeder extends Seeder
 
         // Poblar todas las tablas de datos a un mínimo de 50 registros
         $this->call(Poblar50Seeder::class);
+
+        // Garantizar que todos los cursos tengan unidades y contenidos
+        $this->call(MaterialCursosSeeder::class);
     }
 }

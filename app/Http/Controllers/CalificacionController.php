@@ -79,10 +79,15 @@ class CalificacionController extends Controller
             'entrega_id' => ['required', 'exists:entregas_tarea,id'],
             'puntaje' => ['required', 'numeric', 'min:0', 'max:100'],
             'observacion' => ['nullable', 'string', 'max:500'],
-            'docente_id' => ['required', 'exists:users,id'],
         ]);
 
         $entrega = EntregaTarea::with('tarea')->findOrFail($data['entrega_id']);
+
+        // Ownership: solo el docente del curso (o el admin) puede calificar la entrega.
+        if ($bloqueo = $this->bloquearSiCursoNoDelDocente($request, $entrega->tarea->curso_id)) {
+            return $bloqueo;
+        }
+
         if ($data['puntaje'] > (float) $entrega->tarea->puntaje_maximo) {
             return response()->json([
                 'message' => "El puntaje supera el máximo permitido ({$entrega->tarea->puntaje_maximo}).",
@@ -94,7 +99,8 @@ class CalificacionController extends Controller
             [
                 'puntaje' => $data['puntaje'],
                 'observacion' => $data['observacion'] ?? null,
-                'docente_id' => $data['docente_id'],
+                // El calificador es siempre el usuario autenticado (no viene del body).
+                'docente_id' => $request->user()->id,
                 'fecha_registro' => now(),
             ]
         );

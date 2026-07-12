@@ -267,7 +267,8 @@ class MeController extends Controller
             $cursoIds = Curso::where('docente_id', $user->id)->pluck('id');
             $tareaIds = Tarea::whereIn('curso_id', $cursoIds)->pluck('id');
             $estudiantes = \DB::table('matriculas')->whereIn('curso_id', $cursoIds)->distinct('estudiante_id')->count('estudiante_id');
-            $tareas = $tareaIds->count();
+            // Solo publicadas, para que el stat cuadre con la lista de "Mis tareas".
+            $tareas = Tarea::whereIn('curso_id', $cursoIds)->where('publicada', true)->count();
             $entregasPendientes = EntregaTarea::whereIn('tarea_id', $tareaIds)->whereDoesntHave('calificacion')->count();
             return response()->json([
                 'cursos' => $cursoIds->count(),

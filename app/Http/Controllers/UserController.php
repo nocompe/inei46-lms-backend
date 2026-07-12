@@ -79,18 +79,40 @@ class UserController extends Controller
         ]);
     }
 
+    /**
+     * Genera un email institucional único (nombre.apellido@inei46.edu.pe).
+     */
+    private function emailInstitucional(string $nombres, string $apellidos): string
+    {
+        $primerApellido = explode(' ', trim($apellidos))[0];
+        // mb_strtolower baja también Á/Ñ/É (strtolower normal no soporta multibyte)
+        $base = mb_strtolower(str_replace(' ', '.', trim($nombres)).'.'.$primerApellido, 'UTF-8');
+        $base = strtr($base, ['á' => 'a', 'é' => 'e', 'í' => 'i', 'ó' => 'o', 'ú' => 'u', 'ñ' => 'n', 'ü' => 'u']);
+        // Elimina cualquier carácter restante no válido para email
+        $base = preg_replace('/[^a-z0-9.]/', '', $base) ?: 'usuario';
+        $email = $base.'@inei46.edu.pe';
+        $sufijo = 1;
+        while (User::where('email', $email)->exists()) {
+            $email = $base.$sufijo.'@inei46.edu.pe';
+            $sufijo++;
+        }
+        return $email;
+    }
+
     public function store(Request $request): JsonResponse
     {
         $data = $request->validate([
             'dni' => ['required', 'string', 'size:8', 'unique:users,dni'],
             'nombres' => ['required', 'string', 'max:80'],
             'apellidos' => ['required', 'string', 'max:80'],
-            'email' => ['required', 'email', 'max:120', 'unique:users,email'],
+            // Opcional: si no se envía, se genera el email institucional automáticamente.
+            'email' => ['nullable', 'email', 'max:120', 'unique:users,email'],
             'telefono' => ['nullable', 'string', 'max:20'],
-            'password' => ['required', 'string', 'min:8'],
+            'password' => ['required', 'string', 'min:8', 'confirmed'],
             'rol' => ['required', Rule::in(['admin', 'docente', 'estudiante', 'padre'])],
             'grado' => ['nullable', 'string', 'max:8'],
             'seccion' => ['nullable', 'string', 'max:4'],
+            'especialidad' => ['nullable', 'string', 'max:120'],
         ]);
 
         $rol = Rol::where('nombre', $data['rol'])->firstOrFail();
@@ -99,7 +121,7 @@ class UserController extends Controller
             'dni' => $data['dni'],
             'nombres' => $data['nombres'],
             'apellidos' => $data['apellidos'],
-            'email' => $data['email'],
+            'email' => $data['email'] ?? $this->emailInstitucional($data['nombres'], $data['apellidos']),
             'telefono' => $data['telefono'] ?? null,
             'password' => $data['password'], // Auto-hashed por cast
             'rol_id' => $rol->id,
@@ -107,6 +129,19 @@ class UserController extends Controller
             'seccion' => $data['rol'] === 'estudiante' ? ($data['seccion'] ?? null) : null,
             'estado' => true,
         ]);
+
+        // Perfil de docente (tabla `docentes` del modelo lógico): código + especialidad.
+        $perfilDocente = null;
+        if ($data['rol'] === 'docente') {
+            $perfilDocente = \App\Models\Docente::create([
+                'user_id' => $user->id,
+                'codigo_docente' => 'DOC'.str_pad((string) $user->id, 5, '0', STR_PAD_LEFT),
+                'especialidad' => $data['especialidad'] ?? null,
+                'profesion' => null,
+                'fecha_ingreso' => now()->toDateString(),
+                'estado' => true,
+            ]);
+        }
 
         // Auto-matrícula si es estudiante con grado+sección
         $autoMatricula = null;
@@ -116,6 +151,7 @@ class UserController extends Controller
 
         return response()->json([
             'user' => $user->load('rol'),
+            'perfil_docente' => $perfilDocente,
             'auto_matricula' => $autoMatricula,
         ], 201);
     }

@@ -11,12 +11,21 @@ use Illuminate\Validation\Rule;
 
 class TareaController extends Controller
 {
-    public function index(): JsonResponse
+    use \App\Http\Controllers\Concerns\VerificaAcceso;
+
+    public function index(Request $request): JsonResponse
     {
-        $tareas = Tarea::with(['curso:id,codigo,nombre,docente_id', 'curso.docente:id,nombres,apellidos'])
+        $query = Tarea::with(['curso:id,codigo,nombre,docente_id', 'curso.docente:id,nombres,apellidos'])
             ->withCount('preguntas')
-            ->orderByDesc('fecha_limite')
-            ->get()
+            ->orderByDesc('fecha_limite');
+
+        // Un docente solo lista las tareas de SUS cursos; el admin ve todas.
+        $auth = $request->user()?->loadMissing('rol');
+        if ($auth?->rol?->nombre === 'docente') {
+            $query->whereHas('curso', fn ($q) => $q->where('docente_id', $auth->id));
+        }
+
+        $tareas = $query->get()
             ->map(fn ($t) => [
                 'id' => $t->id,
                 'tipo' => $t->tipo,
@@ -68,15 +77,22 @@ class TareaController extends Controller
         ]);
     }
 
-    public function destroy(int $id): JsonResponse
+    public function destroy(int $id, Request $request): JsonResponse
     {
-        Tarea::findOrFail($id)->delete();
+        $tarea = Tarea::findOrFail($id);
+        if ($bloqueo = $this->bloquearSiCursoNoDelDocente($request, $tarea->curso_id)) {
+            return $bloqueo;
+        }
+        $tarea->delete();
         return response()->json(['message' => 'Tarea eliminada.']);
     }
 
     public function update(int $id, Request $request): JsonResponse
     {
         $tarea = Tarea::findOrFail($id);
+        if ($bloqueo = $this->bloquearSiCursoNoDelDocente($request, $tarea->curso_id)) {
+            return $bloqueo;
+        }
         $data = $request->validate([
             'titulo' => ['sometimes', 'string', 'max:120'],
             'descripcion' => ['nullable', 'string', 'max:500'],
@@ -133,6 +149,11 @@ class TareaController extends Controller
             'preguntas.*.opciones' => ['nullable', 'array'],
             'preguntas.*.respuesta_correcta' => ['nullable', 'string', 'max:500'],
         ]);
+
+        // Ownership: el docente solo crea tareas en sus propios cursos.
+        if ($bloqueo = $this->bloquearSiCursoNoDelDocente($request, (int) $data['curso_id'])) {
+            return $bloqueo;
+        }
 
         return DB::transaction(function () use ($data) {
             $preguntas = $data['preguntas'] ?? [];

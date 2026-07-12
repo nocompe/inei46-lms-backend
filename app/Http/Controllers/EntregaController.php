@@ -10,9 +10,16 @@ use Illuminate\Support\Facades\Storage;
 
 class EntregaController extends Controller
 {
-    public function porTarea(int $tareaId): JsonResponse
+    use \App\Http\Controllers\Concerns\VerificaAcceso;
+
+    public function porTarea(int $tareaId, Request $request): JsonResponse
     {
         $tarea = Tarea::with('curso.docente')->findOrFail($tareaId);
+
+        // Ownership: un docente solo ve entregas de tareas de SUS cursos.
+        if ($bloqueo = $this->bloquearSiCursoNoDelDocente($request, $tarea->curso_id)) {
+            return $bloqueo;
+        }
 
         $entregas = EntregaTarea::with(['estudiante', 'calificacion'])
             ->where('tarea_id', $tareaId)

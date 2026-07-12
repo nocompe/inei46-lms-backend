@@ -20,7 +20,7 @@ class SolicitudMatriculaController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
-        $query = SolicitudMatricula::with(['padre:id,dni,nombres,apellidos,email', 'estudiante:id,dni,nombres,apellidos', 'documentos']);
+        $query = SolicitudMatricula::with(['padre:id,dni,nombres,apellidos,email', 'estudiante:id,dni,nombres,apellidos,email', 'documentos']);
 
         if ($request->filled('padre_id')) {
             $query->where('padre_id', (int) $request->query('padre_id'));
@@ -255,24 +255,43 @@ class SolicitudMatriculaController extends Controller
             // 4. Auto-matrícula en los cursos del grado-sección
             $autoMatricula = MatriculaController::autoMatricularEstudiante($estudiante);
 
-            // 5. Notificación al padre
+            // 5. Notificación + comunicado al padre con las credenciales de acceso.
+            //    Seguridad: la contraseña literal nunca se persiste en el texto; la
+            //    temporal es el DNI del estudiante, dato que el propio padre registró.
             $mensajeCursos = $autoMatricula['creadas'] > 0
                 ? "Quedó inscrito automáticamente en {$autoMatricula['creadas']} curso(s) del grado. "
                 : 'Aún no hay cursos publicados para este grado-sección. ';
 
-            // Seguridad: la contraseña temporal NO se incluye en la notificación
-            // (queda persistida en BD); solo se indica dónde obtenerla.
+            $textoCredenciales = $passwordTemporal
+                ? "Usuario de acceso al aula virtual: {$estudiante->email}. Contraseña temporal: el DNI del estudiante. Debe cambiarla desde Perfil en su primer ingreso."
+                : "El estudiante ya contaba con usuario: {$estudiante->email}.";
+
             $n = Notificacion::create([
                 'titulo' => 'Solicitud de matrícula aprobada',
                 'mensaje' => "Tu hijo(a) {$estudiante->nombres} {$estudiante->apellidos} fue asignado a {$data['grado']}-{$data['seccion']}. "
-                    .$mensajeCursos
-                    .($passwordTemporal ? "El usuario de acceso es {$estudiante->email}; la contraseña temporal se entrega en Dirección y debe cambiarse al primer ingreso." : ''),
+                    .$mensajeCursos.$textoCredenciales,
                 'tipo' => 'matricula',
                 'fecha_envio' => now(),
             ]);
             NotificacionUsuario::create([
                 'id_notificacion' => $n->id_notificacion,
                 'id_usuario' => $solicitud->padre_id,
+                'leido' => false,
+            ]);
+
+            // Comunicado interno (bandeja del padre en "Comunicados"), enviado por el admin revisor.
+            $com = \App\Models\Mensaje::create([
+                'id_usuario_emisor' => $revisor->id,
+                'asunto' => "Matrícula aprobada — acceso de {$estudiante->nombres} {$estudiante->apellidos}",
+                'contenido' => "¡Bienvenido(a)! La solicitud de matrícula fue aprobada y tu hijo(a) fue asignado(a) a {$data['grado']}-{$data['seccion']}. "
+                    .$mensajeCursos.$textoCredenciales
+                    .($solicitud->codigo_matricula ? " Código de matrícula: {$solicitud->codigo_matricula}." : ''),
+                'fecha_envio' => now(),
+                'estado' => 'enviado',
+            ]);
+            \App\Models\MensajeDestinatario::create([
+                'id_mensaje' => $com->id_mensaje,
+                'id_usuario_destinatario' => $solicitud->padre_id,
                 'leido' => false,
             ]);
 
@@ -387,6 +406,8 @@ class SolicitudMatriculaController extends Controller
                 'fecha_nacimiento' => $s->estudiante_fecha_nacimiento?->toDateString(),
                 'genero' => $s->estudiante_genero,
                 'direccion' => $s->direccion_estudiante,
+                // Usuario del aula virtual (existe solo cuando la solicitud fue aprobada)
+                'email_acceso' => $s->estudiante?->email,
             ],
             'nivel_educativo' => $s->nivel_educativo,
             'telefono_contacto' => $s->telefono_contacto,

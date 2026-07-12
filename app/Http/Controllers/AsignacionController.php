@@ -90,9 +90,11 @@ class AsignacionController extends Controller
 
     public function horarioEstudiante(Request $request): JsonResponse
     {
-        $userId = (int) $request->query('user_id');
-        if (!$userId) {
-            return response()->json(['message' => 'Falta user_id'], 422);
+        // Anti-IDOR: la identidad sale del token; ?user_id= ajeno solo lo puede usar el admin.
+        $auth = $request->user()->loadMissing('rol');
+        $userId = (int) $request->query('user_id') ?: $auth->id;
+        if ($userId !== $auth->id && $auth->rol?->nombre !== 'admin') {
+            return response()->json(['message' => 'No puedes consultar el horario de otro usuario.'], 403);
         }
 
         // Cursos donde el estudiante está matriculado → buscar asignaciones de esos cursos → traer horarios

@@ -29,10 +29,7 @@
     </style>
 </head>
 <body>
-    <div class="header">
-        <div><div class="brand">LMS UTP</div><div class="sub">Sistema de Gestión de Aprendizaje · INEI 46</div></div>
-        <div class="sub">Periodo académico 2026-I</div>
-    </div>
+    @include("pdf.partials.encabezado")
 
     <div class="title">Reporte de Pagos</div>
 

@@ -26,4 +26,9 @@ class RespuestaEvaluacion extends Model
     {
         return $this->belongsTo(Pregunta::class);
     }
+
+    public function tarea(): BelongsTo
+    {
+        return $this->belongsTo(Tarea::class);
+    }
 }

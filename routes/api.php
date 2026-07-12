@@ -103,6 +103,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::delete('/tareas/{id}', [TareaController::class, 'destroy']);
         Route::get('/tareas/{id}/entregas', [EntregaController::class, 'porTarea']);
         Route::post('/calificaciones', [CalificacionController::class, 'store']);
+        Route::get('/evaluaciones/{tareaId}/respuestas/{estudianteId}', [EvaluacionController::class, 'respuestasDeEstudiante']);
         Route::post('/evaluaciones/respuestas/{id}/calificar', [EvaluacionController::class, 'calificarRespuesta']);
         Route::post('/asistencias', [AsistenciaController::class, 'guardar']);
         Route::post('/unidades', [ContenidoController::class, 'crearUnidad']);

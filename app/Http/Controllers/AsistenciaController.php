@@ -12,12 +12,33 @@ class AsistenciaController extends Controller
 {
     use \App\Http\Controllers\Concerns\VerificaAcceso;
 
+    /**
+     * Un docente solo puede operar la asistencia de SUS cursos asignados.
+     */
+    private function bloquearSiCursoAjeno(Request $request, int $cursoId): ?JsonResponse
+    {
+        $auth = $request->user()?->loadMissing('rol');
+        if ($auth?->rol?->nombre === 'docente') {
+            $esSuyo = \App\Models\Curso::where('id', $cursoId)
+                ->where('docente_id', $auth->id)
+                ->exists();
+            if (!$esSuyo) {
+                return response()->json(['message' => 'Este curso no está asignado a ti.'], 403);
+            }
+        }
+        return null;
+    }
+
     public function porCursoFecha(Request $request): JsonResponse
     {
         $data = $request->validate([
             'curso_id' => ['required', 'exists:cursos,id'],
             'fecha' => ['required', 'date'],
         ]);
+
+        if ($bloqueo = $this->bloquearSiCursoAjeno($request, (int) $data['curso_id'])) {
+            return $bloqueo;
+        }
 
         $estudiantes = Matricula::with('estudiante')
             ->where('curso_id', $data['curso_id'])
@@ -66,6 +87,10 @@ class AsistenciaController extends Controller
             'items.*.estado' => ['required', 'in:presente,ausente,tarde,justificado'],
             'items.*.observacion' => ['nullable', 'string', 'max:200'],
         ]);
+
+        if ($bloqueo = $this->bloquearSiCursoAjeno($request, (int) $data['curso_id'])) {
+            return $bloqueo;
+        }
 
         $registros = 0;
 

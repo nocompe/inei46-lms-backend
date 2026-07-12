@@ -66,6 +66,15 @@ class ContenidoController extends Controller
         ]);
     }
 
+    /**
+     * Ownership vía unidad: el docente solo opera unidades/contenidos de SUS cursos.
+     */
+    private function bloquearSiUnidadAjena(Request $request, int $unidadId): ?JsonResponse
+    {
+        $cursoId = (int) Unidad::where('id', $unidadId)->value('curso_id');
+        return $this->bloquearSiCursoNoDelDocente($request, $cursoId);
+    }
+
     public function crearUnidad(Request $request): JsonResponse
     {
         $data = $request->validate([
@@ -74,6 +83,10 @@ class ContenidoController extends Controller
             'titulo' => ['required', 'string', 'max:120'],
             'descripcion' => ['nullable', 'string'],
         ]);
+
+        if ($bloqueo = $this->bloquearSiCursoNoDelDocente($request, (int) $data['curso_id'])) {
+            return $bloqueo;
+        }
 
         $unidad = Unidad::create($data);
 
@@ -93,6 +106,10 @@ class ContenidoController extends Controller
             // Lista blanca de formatos: evita subir ejecutables (.php, .exe...) al disco público.
             'archivo' => ['nullable', 'file', 'mimes:pdf,doc,docx,ppt,pptx,xls,xlsx,jpg,jpeg,png,gif,mp4,webm,mp3,zip', 'max:20480'], // 20 MB
         ]);
+
+        if ($bloqueo = $this->bloquearSiUnidadAjena($request, (int) $data['unidad_id'])) {
+            return $bloqueo;
+        }
 
         if ($request->hasFile('archivo')) {
             $path = $request->file('archivo')->store('contenidos', 'public');
@@ -125,6 +142,10 @@ class ContenidoController extends Controller
     {
         $c = Contenido::findOrFail($id);
 
+        if ($bloqueo = $this->bloquearSiUnidadAjena($request, $c->unidad_id)) {
+            return $bloqueo;
+        }
+
         $data = $request->validate([
             'titulo' => ['sometimes', 'string', 'max:160'],
             'tipo' => ['sometimes', 'in:texto,video,presentacion,ejercicio,pdf,cuestionario,enlace'],
@@ -149,6 +170,10 @@ class ContenidoController extends Controller
     {
         $u = Unidad::findOrFail($id);
 
+        if ($bloqueo = $this->bloquearSiCursoNoDelDocente($request, $u->curso_id)) {
+            return $bloqueo;
+        }
+
         $data = $request->validate([
             'numero' => ['sometimes', 'integer', 'min:1', 'max:50'],
             'titulo' => ['sometimes', 'string', 'max:120'],
@@ -160,15 +185,23 @@ class ContenidoController extends Controller
         return response()->json(['unidad' => $u]);
     }
 
-    public function eliminar(int $id): JsonResponse
+    public function eliminar(int $id, Request $request): JsonResponse
     {
-        Contenido::findOrFail($id)->delete();
+        $c = Contenido::findOrFail($id);
+        if ($bloqueo = $this->bloquearSiUnidadAjena($request, $c->unidad_id)) {
+            return $bloqueo;
+        }
+        $c->delete();
         return response()->json(['message' => 'Contenido eliminado']);
     }
 
-    public function eliminarUnidad(int $id): JsonResponse
+    public function eliminarUnidad(int $id, Request $request): JsonResponse
     {
-        Unidad::findOrFail($id)->delete();
+        $u = Unidad::findOrFail($id);
+        if ($bloqueo = $this->bloquearSiCursoNoDelDocente($request, $u->curso_id)) {
+            return $bloqueo;
+        }
+        $u->delete();
         return response()->json(['message' => 'Unidad eliminada']);
     }
 }
